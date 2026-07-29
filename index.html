@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VISION BENCH — 검사 영상처리 워크벤치</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg: #15181c;
+  --panel: #1d2126;
+  --panel-2: #22262c;
+  --border: #323841;
+  --border-soft: #2a2f36;
+  --text: #e6e9ec;
+  --text-dim: #8b939c;
+  --text-faint: #5a616a;
+  --accent: #ff8a3d;      /* calibration amber */
+  --accent-dim: #a85f2c;
+  --cyan: #49d6c8;        /* measurement cyan */
+  --danger: #e2574c;
+  --ok: #5fd08a;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Inter', sans-serif;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0; background:var(--bg); color:var(--text); font-family:var(--sans);
+  overflow:hidden;
+}
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:0;}
+::-webkit-scrollbar-track{background:var(--panel);}
+
+/* ---------- shell ---------- */
+#app{ display:grid; grid-template-columns: 280px 6px 1fr 6px 260px; grid-template-rows: 48px 1fr; height:100vh; }
+#topbar{
+  grid-column:1/-1; display:flex; align-items:center; justify-content:space-between;
+  background:var(--panel); border-bottom:1px solid var(--border); padding:0 16px;
+}
+.resizer{ grid-row:2; background:var(--border-soft); cursor:col-resize; position:relative; z-index:5; }
+.resizer:hover, .resizer.resizing{ background:var(--accent); }
+.resizer::after{ content:''; position:absolute; top:0; bottom:0; left:-3px; right:-3px; }
+#topbar .brand{ font-family:var(--mono); font-weight:700; letter-spacing:.08em; font-size:13px; color:var(--text);}
+#topbar .brand span{ color:var(--accent); }
+#topbar .status{ font-family:var(--mono); font-size:11px; color:var(--text-dim); display:flex; gap:18px; }
+#topbar .status b{ color:var(--cyan); font-weight:600; }
+
+#sidebar{
+  grid-row:2; background:var(--panel); border-right:1px solid var(--border);
+  overflow-y:auto; padding:14px 12px 24px;
+}
+#center{ grid-row:2; display:flex; flex-direction:column; overflow:hidden; background:var(--bg); }
+#rightbar{ grid-row:2; background:var(--panel); border-left:1px solid var(--border); overflow-y:auto; padding:14px 10px; }
+
+/* ---------- step nav ---------- */
+.step{
+  display:flex; align-items:center; gap:10px; padding:10px 10px; margin-bottom:4px;
+  border:1px solid transparent; cursor:pointer; user-select:none; border-radius:2px;
+}
+.step:hover{ background:var(--panel-2); }
+.step.active{ background:var(--panel-2); border-color:var(--border); }
+.step .num{
+  font-family:var(--mono); font-size:11px; color:var(--text-faint); width:20px;
+  border:1px solid var(--border-soft); text-align:center; padding:2px 0; border-radius:2px;
+}
+.step.active .num{ color:var(--bg); background:var(--accent); border-color:var(--accent); font-weight:700; }
+.step .label{ font-size:12.5px; color:var(--text-dim); font-weight:500; }
+.step.active .label{ color:var(--text); }
+.step-divider{ height:1px; background:var(--border-soft); margin:10px 0; }
+
+/* ---------- panel content ---------- */
+.panel{ display:none; padding:6px 2px 0; }
+.panel.active{ display:block; }
+.panel h3{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-faint); margin:16px 0 8px; font-weight:600;}
+.panel h3:first-child{ margin-top:2px; }
+.field{ margin-bottom:10px; }
+.field label{ display:block; font-size:11.5px; color:var(--text-dim); margin-bottom:4px; }
+.row{ display:flex; gap:8px; }
+.row .field{ flex:1; }
+input[type=number], input[type=text], select{
+  width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text);
+  font-family:var(--mono); font-size:12px; padding:6px 8px; border-radius:2px;
+}
+input[type=number]:focus, input[type=text]:focus, select:focus{ outline:none; border-color:var(--accent); }
+input[type=range]{ width:100%; accent-color:var(--accent); }
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  background:var(--panel-2); border:1px solid var(--border); color:var(--text);
+  font-family:var(--sans); font-size:12.5px; font-weight:600; padding:8px 12px;
+  border-radius:2px; cursor:pointer; width:100%;
+}
+.btn:hover{ border-color:var(--accent); color:var(--accent); }
+.btn.primary{ background:var(--accent); border-color:var(--accent); color:#1a1200; }
+.btn.primary:hover{ filter:brightness(1.08); color:#1a1200; }
+.btn.ghost{ background:transparent; }
+.btn.small{ padding:5px 8px; font-size:11px; width:auto; }
+.btn-row{ display:flex; gap:8px; }
+.btn-row .btn{ flex:1; }
+.hint{ font-size:10.5px; color:var(--text-faint); margin-top:4px; line-height:1.5;}
+.toggle-row{ display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--text-dim); margin:6px 0;}
+
+/* ---------- dropzone ---------- */
+#dropzone{
+  border:2px dashed var(--border); border-radius:4px; padding:22px 10px; text-align:center;
+  color:var(--text-faint); font-size:12px; margin-bottom:10px; transition:.15s;
+}
+#dropzone.drag{ border-color:var(--accent); color:var(--accent); background:rgba(255,138,61,.06); }
+#dropzone svg{ display:block; margin:0 auto 8px; opacity:.5; }
+
+/* ---------- thumbnails ---------- */
+.thumb-list{ display:flex; flex-direction:column; gap:6px; }
+.thumb{
+  display:flex; align-items:center; gap:8px; padding:6px; border:1px solid transparent;
+  border-radius:2px; cursor:pointer; background:var(--panel-2);
+}
+.thumb:hover{ border-color:var(--border); }
+.thumb.active{ border-color:var(--cyan); }
+.thumb img{ width:36px; height:36px; object-fit:cover; border-radius:2px; background:#000; }
+.thumb .name{ font-size:10.5px; color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.thumb.active .name{ color:var(--cyan); }
+
+/* ---------- viewport ---------- */
+#viewport-bar{
+  display:flex; align-items:center; justify-content:space-between; padding:8px 16px;
+  border-bottom:1px solid var(--border); background:var(--panel);
+}
+#viewport-bar .tabs{ display:flex; gap:2px; }
+#viewport-bar .tab{
+  font-family:var(--mono); font-size:11px; padding:5px 12px; color:var(--text-faint);
+  border:1px solid var(--border-soft); cursor:pointer; background:var(--panel-2);
+}
+#viewport-bar .tab.active{ color:var(--cyan); border-color:var(--cyan); }
+#viewport-bar .coord{ font-family:var(--mono); font-size:11px; color:var(--text-dim); }
+#viewport-bar .coord b{ color:var(--accent); }
+
+#stage{ flex:1; overflow:auto; display:flex; align-items:center; justify-content:center; position:relative; padding:20px;
+  background-image: radial-gradient(circle, #232830 1px, transparent 1px);
+  background-size:18px 18px;
+}
+#stage.zoomed{ align-items:flex-start; justify-content:flex-start; }
+#canvas-wrap{ position:relative; box-shadow:0 0 0 1px var(--border), 0 20px 50px rgba(0,0,0,.5); flex-shrink:0; }
+#canvas-wrap canvas{ display:block; image-rendering:pixelated; }
+#overlay{ position:absolute; top:0; left:0; cursor:crosshair; }
+#crosshair-v, #crosshair-h{ position:absolute; background:rgba(73,214,200,.35); pointer-events:none; display:none; }
+#crosshair-v{ width:1px; top:0; bottom:0; }
+#crosshair-h{ height:1px; left:0; right:0; }
+#empty-state{ color:var(--text-faint); font-family:var(--mono); font-size:13px; text-align:center; }
+#empty-state .big{ font-size:34px; margin-bottom:10px; opacity:.4; }
+
+/* compare split */
+#compare{ display:flex; gap:16px; }
+.compare-pane{ text-align:center; }
+.compare-pane .cap{ font-family:var(--mono); font-size:10px; color:var(--text-faint); margin-bottom:6px; letter-spacing:.06em; text-transform:uppercase;}
+.compare-pane canvas{ max-width:38vw; max-height:64vh; box-shadow:0 0 0 1px var(--border); image-rendering:pixelated;}
+
+/* kernel grid */
+.kernel-grid{ display:grid; gap:3px; margin:8px 0; }
+.kernel-grid input{ width:100%; text-align:center; padding:4px 2px; font-size:11px; }
+
+/* history */
+#history-list{ display:flex; flex-direction:column-reverse; gap:4px; }
+.hist-item{ font-family:var(--mono); font-size:10.5px; color:var(--text-faint); padding:5px 8px; border-left:2px solid var(--border-soft); }
+.hist-item.current{ color:var(--cyan); border-left-color:var(--cyan); background:rgba(73,214,200,.06); }
+
+.pct{ font-family:var(--mono); font-size:11px; color:var(--accent); float:right; }
+label .pct{ font-family:var(--mono); }
+
+/* region stats / histogram */
+.stat-row{ display:flex; justify-content:space-between; align-items:baseline; padding:4px 2px; font-size:11.5px; color:var(--text-dim); }
+.stat-row b{ font-family:var(--mono); color:var(--cyan); font-size:13px; }
+#hist-canvas{ width:100%; height:110px; display:block; background:var(--bg); border:1px solid var(--border-soft); cursor:crosshair; }
+.hist-wrap{ display:flex; gap:6px; margin-top:6px; align-items:stretch; }
+.hist-y-axis{ display:flex; flex-direction:column; justify-content:space-between; font-family:var(--mono); font-size:9px; color:var(--text-faint); text-align:right; padding:2px 0; line-height:1; min-width:24px; }
+.hist-main{ flex:1; min-width:0; }
+.hist-x-axis{ display:flex; justify-content:space-between; font-family:var(--mono); font-size:9px; color:var(--text-faint); margin-top:3px; }
+.hist-legend{ display:flex; gap:14px; margin:6px 2px 0; font-family:var(--mono); font-size:10px; }
+.hist-legend .leg{ padding-left:14px; position:relative; color:var(--text-faint); cursor:pointer; user-select:none; opacity:.4; }
+.hist-legend .leg.active{ opacity:1; }
+.hist-legend .leg::before{ content:''; position:absolute; left:0; top:2px; width:9px; height:9px; border-radius:1px; }
+.hist-legend .leg.r::before{ background:#e2574c; }
+.hist-legend .leg.g::before{ background:#5fd08a; }
+.hist-legend .leg.b::before{ background:#49a3d6; }
+
+/* multi-select channel checkboxes */
+.chk-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:8px; }
+.chk{
+  display:flex; align-items:center; justify-content:center;
+  border:1px solid var(--border); border-radius:2px; background:var(--panel-2);
+  padding:7px 0;
+  font-family:var(--mono); font-size:12px; color:var(--text-dim); cursor:pointer; user-select:none;
+}
+.chk input{ position:absolute; width:0; height:0; opacity:0; margin:0; padding:0; border:0; }
+.chk:has(input:checked){ border-color:var(--accent); color:var(--accent); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="topbar">
+    <div class="brand">VISION<span>::</span>BENCH <span style="color:var(--text-faint); font-weight:400;">/ 검사 영상처리 워크벤치</span></div>
+    <div class="status">
+      <span>SIZE <b id="st-size">-</b></span>
+      <span>CH <b id="st-channels">-</b></span>
+      <span>FILE <b id="st-file">-</b></span>
+    </div>
+  </div>
+
+  <!-- ============ LEFT: STEP NAV + PANELS ============ -->
+  <div id="sidebar">
+
+    <div class="step active" data-step="upload"><span class="num">0</span><span class="label">이미지 업로드</span></div>
+    <div class="step" data-step="crop"><span class="num">1</span><span class="label">크롭 (영역 자르기)</span></div>
+    <div class="step" data-step="channelconv"><span class="num">2</span><span class="label">채널 변환 3ch ⇄ 1ch</span></div>
+    <div class="step" data-step="channelext"><span class="num">3</span><span class="label">채널 추출 / 블렌딩</span></div>
+    <div class="step" data-step="filter"><span class="num">4</span><span class="label">필터링</span></div>
+    <div class="step" data-step="save"><span class="num">5</span><span class="label">저장 / 내보내기</span></div>
+    <div class="step-divider"></div>
+
+    <!-- ---- PANEL 0: UPLOAD ---- -->
+    <div class="panel active" id="panel-upload">
+      <h3>업로드</h3>
+      <div id="dropzone">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg>
+        이미지 또는 폴더를 여기로 드래그<br>(BMP · JPG · PNG · TIFF)
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-file">파일 선택</button>
+        <button class="btn" id="btn-folder">폴더 선택</button>
+      </div>
+      <input type="file" id="input-file" accept="image/*,.bmp,.dib,.jpg,.jpeg,.png,.tif,.tiff" multiple style="display:none">
+      <input type="file" id="input-folder" webkitdirectory directory multiple style="display:none">
+      <h3>업로드된 이미지 (<span id="thumb-count">0</span>)</h3>
+      <div class="thumb-list" id="thumb-list"></div>
+    </div>
+
+    <!-- ---- PANEL 1: CROP ---- -->
+    <div class="panel" id="panel-crop">
+      <h3>수치 입력 크롭</h3>
+      <div class="row">
+        <div class="field"><label>X</label><input type="number" id="crop-x" value="0" min="0"></div>
+        <div class="field"><label>Y</label><input type="number" id="crop-y" value="0" min="0"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>WIDTH</label><input type="number" id="crop-w" value="0" min="1"></div>
+        <div class="field"><label>HEIGHT</label><input type="number" id="crop-h" value="0" min="1"></div>
+      </div>
+      <div class="hint">시작점은 (0,0)에 고정되지 않습니다 — 원하는 좌상단 좌표부터 지정한 W×H 영역을 잘라냅니다.</div>
+      <h3>마우스 드래그 크롭</h3>
+      <div class="hint">뷰포트(중앙)에서 마우스로 드래그하면 사각형(Rect)이 그려지고, 아래 수치가 자동 반영됩니다. 핸들을 드래그해 영역을 조정할 수 있습니다.</div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn ghost" id="btn-crop-clear">선택 해제</button>
+        <button class="btn primary" id="btn-crop-apply">크롭 적용</button>
+      </div>
+    </div>
+
+    <!-- ---- PANEL 2: CHANNEL CONVERT ---- -->
+    <div class="panel" id="panel-channelconv">
+      <h3>3채널 → 1채널 (Grayscale)</h3>
+      <div class="field">
+        <label>변환 공식</label>
+        <select id="gray-formula">
+          <option value="luminance">표준 Luminance (0.299R+0.587G+0.114B)</option>
+          <option value="average">단순 평균 ((R+G+B)/3)</option>
+          <option value="lightness">Lightness ((max+min)/2)</option>
+        </select>
+      </div>
+      <button class="btn primary" id="btn-to-gray">1채널로 변환</button>
+
+      <h3 style="margin-top:20px;">1채널 → 3채널</h3>
+      <div class="hint">현재 1채널(그레이스케일) 이미지를 R=G=B로 복제하여 3채널 이미지로 되돌립니다.</div>
+      <button class="btn" id="btn-to-3ch" style="margin-top:8px;">3채널로 변환</button>
+    </div>
+
+    <!-- ---- PANEL 3: CHANNEL EXTRACT ---- -->
+    <div class="panel" id="panel-channelext">
+      <h3>채널 보기 (중복 선택 가능)</h3>
+      <div class="chk-grid">
+        <label class="chk"><input type="checkbox" class="ext-chk" value="R">R</label>
+        <label class="chk"><input type="checkbox" class="ext-chk" value="G">G</label>
+        <label class="chk"><input type="checkbox" class="ext-chk" value="B">B</label>
+        <label class="chk"><input type="checkbox" class="ext-chk" value="H">H</label>
+        <label class="chk"><input type="checkbox" class="ext-chk" value="S">S</label>
+        <label class="chk"><input type="checkbox" class="ext-chk" value="V">V</label>
+      </div>
+      <div class="hint">체크한 채널들을 평균하여 결과로 보여줍니다. 예: R+G만 체크하면 두 채널의 평균 밝기 맵을 확인할 수 있습니다.</div>
+      <button class="btn primary" id="btn-apply-ext" style="margin-top:8px;">선택 채널 적용</button>
+
+      <h3>채널 퍼센트 블렌딩</h3>
+      <div class="hint">각 채널의 반영 비율(%)을 조절해 실시간으로 합성 미리보기를 확인합니다.</div>
+      <div class="field"><label>R <span class="pct" id="val-r">100%</span></label><input type="range" id="mix-r" min="0" max="200" value="100"></div>
+      <div class="field"><label>G <span class="pct" id="val-g">100%</span></label><input type="range" id="mix-g" min="0" max="200" value="100"></div>
+      <div class="field"><label>B <span class="pct" id="val-b">100%</span></label><input type="range" id="mix-b" min="0" max="200" value="100"></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-reset-blend">초기화</button>
+        <button class="btn primary" id="btn-apply-blend">블렌딩 적용</button>
+      </div>
+    </div>
+
+    <!-- ---- PANEL 4: FILTER ---- -->
+    <div class="panel" id="panel-filter">
+      <h3>Sobel 필터</h3>
+      <div class="field">
+        <label>방향</label>
+        <select id="sobel-dir">
+          <option value="mag">Magnitude (X+Y 합성)</option>
+          <option value="x">X 방향</option>
+          <option value="y">Y 방향</option>
+        </select>
+      </div>
+      <button class="btn" id="btn-sobel">Sobel 적용</button>
+
+      <h3 style="margin-top:20px;">Gaussian 필터</h3>
+      <div class="row">
+        <div class="field"><label>커널 크기</label>
+          <select id="gauss-size"><option>3</option><option selected>5</option><option>7</option><option>9</option></select>
+        </div>
+        <div class="field"><label>Sigma (σ)</label><input type="number" id="gauss-sigma" value="1.4" step="0.1" min="0.1"></div>
+      </div>
+      <button class="btn" id="btn-gauss">Gaussian 적용</button>
+
+      <h3 style="margin-top:20px;">커스텀 필터 (Convolution Map)</h3>
+      <div class="field"><label>커널 크기</label>
+        <select id="kernel-size"><option>3</option><option>5</option><option>7</option></select>
+      </div>
+      <div class="kernel-grid" id="kernel-grid"></div>
+      <div class="toggle-row"><input type="checkbox" id="kernel-normalize" checked><label for="kernel-normalize">자동 정규화 (합이 1이 되도록 나눔)</label></div>
+      <button class="btn primary" id="btn-custom-filter">커스텀 필터 적용</button>
+    </div>
+
+    <!-- ---- PANEL 5: SAVE ---- -->
+    <div class="panel" id="panel-save">
+      <h3>내보내기</h3>
+      <div class="field"><label>파일명</label><input type="text" id="save-filename" value="result"></div>
+      <div class="field"><label>포맷</label>
+        <select id="save-format">
+          <option value="png">PNG (무손실)</option>
+          <option value="jpg">JPG (손실, 품질조정)</option>
+          <option value="bmp">BMP (무압축)</option>
+          <option value="tiff">TIFF (무압축)</option>
+        </select>
+      </div>
+      <div class="field" id="quality-field" style="display:none;">
+        <label>JPG 품질 <span class="pct" id="val-q">90%</span></label>
+        <input type="range" id="save-quality" min="10" max="100" value="90">
+      </div>
+      <button class="btn primary" id="btn-save">이미지 저장</button>
+      <div class="hint">BMP/TIFF는 브라우저 표준 기능이 아니므로 이 도구가 직접 인코딩합니다. 현재 채널 모드(1ch/3ch)에 맞춰 그레이스케일 또는 RGB로 저장됩니다.</div>
+    </div>
+
+  </div>
+
+  <div class="resizer" id="resizer-left" title="드래그하여 크기 조정"></div>
+
+  <!-- ============ CENTER: VIEWPORT ============ -->
+  <div id="center">
+    <div id="viewport-bar">
+      <div class="tabs">
+        <div class="tab active" data-view="single">RESULT</div>
+        <div class="tab" data-view="compare">BEFORE / AFTER</div>
+      </div>
+      <div class="coord">X <b id="cx">-</b> &nbsp; Y <b id="cy">-</b> &nbsp; RGB <b id="cpix">-</b> &nbsp;&nbsp; ZOOM <b id="zoom-label" title="클릭하면 100%로 초기화" style="cursor:pointer;">100%</b></div>
+    </div>
+    <div id="stage">
+      <div id="empty-state"><div class="big">◈</div>이미지를 업로드하면 여기에 표시됩니다</div>
+
+      <div id="canvas-wrap" style="display:none;">
+        <canvas id="canvas"></canvas>
+        <div id="overlay"></div>
+        <div id="crosshair-v"></div>
+        <div id="crosshair-h"></div>
+      </div>
+
+      <div id="compare" style="display:none;">
+        <div class="compare-pane"><div class="cap">Original</div><canvas id="canvas-orig"></canvas></div>
+        <div class="compare-pane"><div class="cap">Result</div><canvas id="canvas-result"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="resizer" id="resizer-right" title="드래그하여 크기 조정"></div>
+
+  <!-- ============ RIGHT: HISTORY ============ -->
+  <div id="rightbar">
+    <h3 style="font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-faint); margin:2px 0 10px;">선택 영역 분석</h3>
+    <div class="stat-row"><span>평균 밝기</span><b id="stat-mean">-</b></div>
+    <div class="stat-row"><span>픽셀 수 (Area)</span><b id="stat-area">-</b></div>
+    <div class="hist-wrap">
+      <div class="hist-y-axis"><span id="hist-ymax">0</span><span>0</span></div>
+      <div class="hist-main">
+        <canvas id="hist-canvas" width="256" height="110"></canvas>
+        <div class="hist-x-axis"><span id="hist-xmin">0</span><span id="hist-xmax">255</span></div>
+      </div>
+    </div>
+    <div class="hist-legend">
+      <span class="leg r active" data-hist-ch="r">R</span>
+      <span class="leg g active" data-hist-ch="g">G</span>
+      <span class="leg b active" data-hist-ch="b">B</span>
+    </div>
+    <div class="hint">이미지에서 드래그로 영역을 지정하면 해당 영역만, 지정하지 않으면 전체 이미지 기준으로 계산됩니다.<br>히스토그램 위에서 드래그하면 해당 구간이 확대되고, 더블클릭하면 0~255 전체 범위로 되돌아갑니다.<br>R/G/B 라벨을 클릭하면 해당 그래프를 켜고 끌 수 있습니다.</div>
+    <div class="step-divider"></div>
+
+    <h3 style="font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-faint); margin:2px 0 10px;">처리 히스토리</h3>
+    <div class="btn-row" style="margin-bottom:12px;">
+      <button class="btn small" id="btn-undo" style="flex:1;">◀ 실행취소</button>
+      <button class="btn small" id="btn-reset" style="flex:1;">원본으로</button>
+    </div>
+    <div id="history-list"></div>
+  </div>
+
+</div>
+
+<script>
+/* =========================================================================
+   STATE
+========================================================================= */
+const state = {
+  images: [],          // {name, img(Image), thumbUrl}
+  activeIndex: -1,
+  originalCanvas: null,  // canvas holding the untouched original of the *currently selected* image
+  workCanvas: null,      // offscreen canvas holding current working pixels
+  channelMode: 3,        // 3 or 1
+  history: [],           // [{label, dataURL, channelMode}]
+  cropRect: null,        // {x,y,w,h} in image pixel space
+  zoom: 1,               // display zoom factor for single-view canvas
+  fitW: 0, fitH: 0,      // computed "fit to viewport" size at zoom=1
+  fitForW: -1, fitForH: -1, // dimensions the fit size was computed for (cache key)
+};
+
+const $ = sel => document.querySelector(sel);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+function makeCanvas(w,h){
+  const c = document.createElement('canvas'); c.width=w; c.height=h; return c;
+}
+function cloneCanvas(src){
+  const c = makeCanvas(src.width, src.height);
+  c.getContext('2d').drawImage(src,0,0);
+  return c;
+}
+
+/* =========================================================================
+   STEP NAV
+========================================================================= */
+$$('.step').forEach(s=>{
+  s.addEventListener('click', ()=>{
+    $$('.step').forEach(x=>x.classList.remove('active'));
+    $$('.panel').forEach(x=>x.classList.remove('active'));
+    s.classList.add('active');
+    $('#panel-'+s.dataset.step).classList.add('active');
+  });
+});
+
+/* =========================================================================
+   UPLOAD
+========================================================================= */
+const dropzone = $('#dropzone');
+['dragenter','dragover'].forEach(ev=>dropzone.addEventListener(ev,e=>{e.preventDefault();dropzone.classList.add('drag');}));
+['dragleave'].forEach(ev=>dropzone.addEventListener(ev,e=>{e.preventDefault();dropzone.classList.remove('drag');}));
+
+// Recursively read a FileSystemEntry (file or directory) into a flat array of File objects.
+// Always resolves (never rejects) so one bad entry can't stall the whole drop.
+function readEntry(entry){
+  return new Promise(resolve=>{
+    if(!entry){ resolve([]); return; }
+    if(entry.isFile){
+      entry.file(
+        f=>resolve([f]),
+        ()=>resolve([])          // error callback REQUIRED — without it a failed read hangs forever
+      );
+    } else if(entry.isDirectory){
+      const reader = entry.createReader();
+      let collected = [];
+      const readBatch = ()=>{
+        reader.readEntries(async entries=>{
+          if(!entries.length){
+            const nested = await Promise.all(collected.map(readEntry));
+            resolve(nested.flat());
+          } else {
+            collected = collected.concat(entries);
+            readBatch(); // directory reader only returns entries in batches
+          }
+        }, ()=>resolve([]));
+      };
+      readBatch();
+    } else {
+      resolve([]);
+    }
+  });
+}
+
+async function handleDropEvent(e){
+  const dt = e.dataTransfer;
+  let files = [];
+  try{
+    const items = dt.items;
+    if(items && items.length){
+      const entries = Array.from(items).map(it=> it.webkitGetAsEntry ? it.webkitGetAsEntry() : null);
+      if(entries.some(Boolean)){
+        const nested = await Promise.all(entries.map(readEntry));
+        files = nested.flat();
+      }
+    }
+  } catch(err){
+    console.warn('드래그 항목 읽기 실패, 기본 파일 목록으로 대체합니다.', err);
+  }
+  // Fallback: if the FileSystemEntry API gave us nothing (unsupported, blocked under file://, or errored),
+  // dataTransfer.files always contains the dropped files directly — use that instead.
+  if(files.length===0 && dt.files && dt.files.length){
+    files = Array.from(dt.files);
+  }
+  if(files.length===0){
+    console.warn('드롭된 항목에서 파일을 찾지 못했습니다.', dt);
+  }
+  handleFiles(files.filter(isImage));
+}
+
+// The ENTIRE window accepts drops — not just the small dropzone box — so a drop landing
+// anywhere on the page still uploads the file instead of falling through to the
+// browser's default "navigate to this file" behavior (which is what silently "does nothing").
+window.addEventListener('dragover', e=>e.preventDefault());
+window.addEventListener('drop', e=>{
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  handleDropEvent(e);
+});
+
+function isImage(f){
+  return /\.(bmp|dib|jpe?g|png|tiff?|gif|webp)$/i.test(f.name) || (f.type && f.type.startsWith('image/'));
+}
+
+$('#btn-file').addEventListener('click', ()=>$('#input-file').click());
+$('#btn-folder').addEventListener('click', ()=>$('#input-folder').click());
+$('#input-file').addEventListener('change', e=>handleFiles(Array.from(e.target.files).filter(isImage)));
+$('#input-folder').addEventListener('change', e=>handleFiles(Array.from(e.target.files).filter(isImage)));
+
+function handleFiles(files){
+  if(!files.length) return;
+  files.forEach(file=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      state.images.push({ name:file.name, img, thumbUrl:url });
+      renderThumbs();
+      if(state.activeIndex===-1) selectImage(state.images.length-1);
+    };
+    img.src = url;
+  });
+}
+
+function renderThumbs(){
+  $('#thumb-count').textContent = state.images.length;
+  const list = $('#thumb-list');
+  list.innerHTML = '';
+  state.images.forEach((it,i)=>{
+    const el = document.createElement('div');
+    el.className = 'thumb' + (i===state.activeIndex?' active':'');
+    el.innerHTML = `<img src="${it.thumbUrl}"><span class="name">${it.name}</span>`;
+    el.addEventListener('click', ()=>selectImage(i));
+    list.appendChild(el);
+  });
+}
+
+function selectImage(i){
+  state.activeIndex = i;
+  const it = state.images[i];
+  const oc = makeCanvas(it.img.naturalWidth, it.img.naturalHeight);
+  oc.getContext('2d').drawImage(it.img,0,0);
+  state.originalCanvas = oc;
+  state.workCanvas = cloneCanvas(oc);
+  state.channelMode = 3;
+  state.cropRect = null;
+  state.history = [];
+  state.zoom = 1;
+  state.fitForW = -1; state.fitForH = -1;
+  pushHistory('원본 로드: '+it.name);
+  renderThumbs();
+  refreshStatus();
+  drawStage();
+  updateRegionStats();
+}
+
+/* =========================================================================
+   HISTORY
+========================================================================= */
+function pushHistory(label){
+  state.history.push({ label, dataURL: state.workCanvas.toDataURL(), channelMode: state.channelMode });
+  renderHistory();
+}
+function renderHistory(){
+  const list = $('#history-list');
+  list.innerHTML = '';
+  state.history.forEach((h,i)=>{
+    const el = document.createElement('div');
+    el.className = 'hist-item' + (i===state.history.length-1 ? ' current':'');
+    el.textContent = `${String(i).padStart(2,'0')}  ${h.label}`;
+    list.appendChild(el);
+  });
+}
+$('#btn-undo').addEventListener('click', ()=>{
+  if(state.history.length<=1) return;
+  state.history.pop();
+  const last = state.history[state.history.length-1];
+  loadWorkFromDataURL(last.dataURL, last.channelMode, false);
+  renderHistory();
+});
+$('#btn-reset').addEventListener('click', ()=>{
+  if(!state.originalCanvas) return;
+  state.workCanvas = cloneCanvas(state.originalCanvas);
+  state.channelMode = 3;
+  state.history = [];
+  pushHistory('원본으로 되돌림');
+  refreshStatus();
+  drawStage();
+});
+function loadWorkFromDataURL(url, chMode, addHistory){
+  const img = new Image();
+  img.onload = ()=>{
+    const c = makeCanvas(img.naturalWidth, img.naturalHeight);
+    c.getContext('2d').drawImage(img,0,0);
+    state.workCanvas = c;
+    state.channelMode = chMode;
+    refreshStatus();
+    drawStage();
+    if(addHistory) pushHistory('되돌리기');
+  };
+  img.src = url;
+}
+
+/* =========================================================================
+   STATUS BAR
+========================================================================= */
+function refreshStatus(){
+  if(!state.workCanvas){ $('#st-size').textContent='-'; $('#st-channels').textContent='-'; $('#st-file').textContent='-'; return; }
+  $('#st-size').textContent = state.workCanvas.width+' x '+state.workCanvas.height;
+  $('#st-channels').textContent = state.channelMode+'ch';
+  $('#st-file').textContent = state.images[state.activeIndex]?.name || '-';
+}
+
+/* =========================================================================
+   VIEWPORT: single / compare tabs
+========================================================================= */
+$$('#viewport-bar .tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    $$('#viewport-bar .tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    const isCompare = t.dataset.view==='compare';
+    $('#canvas-wrap').style.display = isCompare? 'none':'block';
+    $('#compare').style.display = isCompare? 'flex':'none';
+    drawStage();
+  });
+});
+
+function drawStage(){
+  if(!state.workCanvas){ $('#empty-state').style.display='block'; $('#canvas-wrap').style.display='none'; $('#compare').style.display='none'; return; }
+  $('#empty-state').style.display='none';
+  const compareMode = $('#viewport-bar .tab[data-view="compare"]').classList.contains('active');
+  if(compareMode){
+    $('#compare').style.display='flex';
+    const co = $('#canvas-orig'); co.width=state.originalCanvas.width; co.height=state.originalCanvas.height;
+    co.getContext('2d').drawImage(state.originalCanvas,0,0);
+    const cr = $('#canvas-result'); cr.width=state.workCanvas.width; cr.height=state.workCanvas.height;
+    cr.getContext('2d').drawImage(state.workCanvas,0,0);
+  } else {
+    $('#canvas-wrap').style.display='block';
+    const cv = $('#canvas');
+    cv.width = state.workCanvas.width; cv.height = state.workCanvas.height;
+    cv.getContext('2d').drawImage(state.workCanvas,0,0);
+    applyZoomDisplay();
+    drawCropOverlay();
+  }
+  // sync crop numeric bounds
+  $('#crop-x').max = state.workCanvas.width-1;
+  $('#crop-y').max = state.workCanvas.height-1;
+  if(!$('#crop-w').value || $('#crop-w').value=='0') $('#crop-w').value = state.workCanvas.width;
+  if(!$('#crop-h').value || $('#crop-h').value=='0') $('#crop-h').value = state.workCanvas.height;
+}
+
+/* =========================================================================
+   CROSSHAIR COORDINATE READOUT (signature interaction)
+========================================================================= */
+const overlay = $('#overlay');
+function sizeOverlay(){
+  const cv = $('#canvas');
+  overlay.style.width = cv.clientWidth+'px';
+  overlay.style.height = cv.clientHeight+'px';
+}
+
+/* ---- zoom (mouse wheel) ---- */
+function ensureBaseFit(){
+  const cv = $('#canvas');
+  if(state.fitForW===cv.width && state.fitForH===cv.height) return;
+  const stage = $('#stage');
+  const availW = Math.max(120, stage.clientWidth - 48);
+  const availH = Math.max(120, stage.clientHeight - 48);
+  const scale = Math.min(availW/cv.width, availH/cv.height, 1);
+  state.fitW = cv.width*scale;
+  state.fitH = cv.height*scale;
+  state.fitForW = cv.width; state.fitForH = cv.height;
+}
+function applyZoomDisplay(){
+  ensureBaseFit();
+  const cv = $('#canvas');
+  cv.style.width = (state.fitW*state.zoom)+'px';
+  cv.style.height = (state.fitH*state.zoom)+'px';
+  $('#stage').classList.toggle('zoomed', state.zoom>1.02);
+  $('#zoom-label').textContent = Math.round(state.zoom*100)+'%';
+  sizeOverlay();
+}
+$('#stage').addEventListener('wheel', e=>{
+  if(!state.workCanvas) return;
+  const compareMode = $('#viewport-bar .tab[data-view="compare"]').classList.contains('active');
+  if(compareMode) return; // zoom applies to the single result view only
+  e.preventDefault();
+  const stage = $('#stage');
+  const cv = $('#canvas');
+  const rectBefore = cv.getBoundingClientRect();
+  // fraction of the canvas currently under the cursor (clamped to the visible canvas area)
+  let fx = rectBefore.width  ? (e.clientX - rectBefore.left) / rectBefore.width  : 0.5;
+  let fy = rectBefore.height ? (e.clientY - rectBefore.top)  / rectBefore.height : 0.5;
+  fx = Math.min(1, Math.max(0, fx));
+  fy = Math.min(1, Math.max(0, fy));
+  const factor = e.deltaY < 0 ? 1.12 : 1/1.12;
+  state.zoom = Math.min(8, Math.max(0.2, state.zoom*factor));
+  applyZoomDisplay();
+  drawCropOverlay();
+  // after resizing, shift scroll so the same image point stays under the cursor
+  const rectAfter = cv.getBoundingClientRect();
+  const targetX = rectAfter.left + fx*rectAfter.width;
+  const targetY = rectAfter.top + fy*rectAfter.height;
+  stage.scrollLeft += (targetX - e.clientX);
+  stage.scrollTop  += (targetY - e.clientY);
+}, {passive:false});
+$('#zoom-label').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  state.zoom = 1;
+  applyZoomDisplay();
+  drawCropOverlay();
+});
+overlay.addEventListener('mousemove', e=>{
+  if(!state.workCanvas) return;
+  const rect = overlay.getBoundingClientRect();
+  const scaleX = state.workCanvas.width/rect.width;
+  const scaleY = state.workCanvas.height/rect.height;
+  const ex = e.clientX-rect.left, ey = e.clientY-rect.top;
+  const px = Math.floor(ex*scaleX), py = Math.floor(ey*scaleY);
+  $('#crosshair-v').style.display='block'; $('#crosshair-h').style.display='block';
+  $('#crosshair-v').style.left = ex+'px';
+  $('#crosshair-h').style.top = ey+'px';
+  $('#cx').textContent = px; $('#cy').textContent = py;
+  const ctx = state.workCanvas.getContext('2d');
+  if(px>=0 && py>=0 && px<state.workCanvas.width && py<state.workCanvas.height){
+    const d = ctx.getImageData(px,py,1,1).data;
+    $('#cpix').textContent = `${d[0]},${d[1]},${d[2]}`;
+  }
+  handleCropDrag(px,py);
+});
+overlay.addEventListener('mouseleave', ()=>{
+  $('#crosshair-v').style.display='none'; $('#crosshair-h').style.display='none';
+});
+
+/* =========================================================================
+   CROP: mouse-drag rect select (left button)  /  PAN: right-button drag  /
+   ZOOM: middle-button drag (drag up = zoom in, drag down = zoom out, anchored at the click point)
+========================================================================= */
+let dragging=false, dragStart=null;
+let panning=false, panStart=null, panScrollStart=null;
+let midZooming=false, midZoomStartY=0, midZoomStartZoom=1, midZoomAnchor=null, midZoomClient=null;
+
+overlay.addEventListener('contextmenu', e=>e.preventDefault());
+
+overlay.addEventListener('mousedown', e=>{
+  if(!state.workCanvas) return;
+  if(e.button===1){ // middle button → drag-to-zoom, anchored at the click point
+    e.preventDefault();
+    const cv = $('#canvas');
+    const rect = cv.getBoundingClientRect();
+    let fx = rect.width  ? (e.clientX-rect.left)/rect.width  : 0.5;
+    let fy = rect.height ? (e.clientY-rect.top)/rect.height  : 0.5;
+    midZooming = true;
+    midZoomStartY = e.clientY;
+    midZoomStartZoom = state.zoom;
+    midZoomAnchor = { fx: Math.min(1,Math.max(0,fx)), fy: Math.min(1,Math.max(0,fy)) };
+    midZoomClient = { x:e.clientX, y:e.clientY };
+    overlay.style.cursor = 'ns-resize';
+    return;
+  }
+  if(e.button===2){ // right button → pan
+    e.preventDefault();
+    panning = true;
+    panStart = {x:e.clientX, y:e.clientY};
+    const stage = $('#stage');
+    panScrollStart = {left:stage.scrollLeft, top:stage.scrollTop};
+    overlay.style.cursor = 'grabbing';
+    return;
+  }
+  if(e.button!==0) return; // only left button starts a crop rect
+  const rect = overlay.getBoundingClientRect();
+  const scaleX = state.workCanvas.width/rect.width, scaleY = state.workCanvas.height/rect.height;
+  const px = Math.floor((e.clientX-rect.left)*scaleX), py = Math.floor((e.clientY-rect.top)*scaleY);
+  dragging = true; dragStart = {x:px,y:py};
+  state.cropRect = {x:px,y:py,w:0,h:0};
+});
+window.addEventListener('mousemove', e=>{
+  if(midZooming){
+    const deltaY = midZoomStartY - e.clientY; // drag up → positive → zoom in
+    state.zoom = Math.min(8, Math.max(0.2, midZoomStartZoom * Math.pow(1.012, deltaY)));
+    applyZoomDisplay();
+    drawCropOverlay();
+    const cv = $('#canvas');
+    const rectAfter = cv.getBoundingClientRect();
+    const targetX = rectAfter.left + midZoomAnchor.fx*rectAfter.width;
+    const targetY = rectAfter.top  + midZoomAnchor.fy*rectAfter.height;
+    const stage = $('#stage');
+    stage.scrollLeft += (targetX - midZoomClient.x);
+    stage.scrollTop  += (targetY - midZoomClient.y);
+    return;
+  }
+  if(!panning) return;
+  const stage = $('#stage');
+  stage.scrollLeft = panScrollStart.left - (e.clientX-panStart.x);
+  stage.scrollTop  = panScrollStart.top  - (e.clientY-panStart.y);
+});
+window.addEventListener('mouseup', e=>{
+  dragging=false;
+  if(e.button===1 && midZooming){ midZooming=false; overlay.style.cursor='crosshair'; }
+  if(e.button===2 && panning){ panning=false; overlay.style.cursor='crosshair'; }
+});
+function handleCropDrag(px,py){
+  if(!dragging || !dragStart) return;
+  const x = Math.min(dragStart.x,px), y=Math.min(dragStart.y,py);
+  const w = Math.abs(px-dragStart.x), h = Math.abs(py-dragStart.y);
+  state.cropRect = {x,y,w,h};
+  syncCropFields();
+  drawCropOverlay();
+  scheduleStats();
+}
+function syncCropFields(){
+  if(!state.cropRect) return;
+  $('#crop-x').value = state.cropRect.x;
+  $('#crop-y').value = state.cropRect.y;
+  $('#crop-w').value = state.cropRect.w;
+  $('#crop-h').value = state.cropRect.h;
+}
+function drawCropOverlay(){
+  // draw rect directly onto a copy shown in canvas via a secondary transparent draw
+  const cv = $('#canvas');
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(state.workCanvas,0,0); // repaint base
+  if(state.cropRect && state.cropRect.w>0 && state.cropRect.h>0){
+    ctx.save();
+    ctx.strokeStyle = '#49d6c8';
+    ctx.lineWidth = Math.max(1, cv.width/400);
+    ctx.setLineDash([6,4]);
+    ctx.strokeRect(state.cropRect.x, state.cropRect.y, state.cropRect.w, state.cropRect.h);
+    ctx.restore();
+  }
+}
+['crop-x','crop-y','crop-w','crop-h'].forEach(id=>{
+  $('#'+id).addEventListener('input', ()=>{
+    state.cropRect = {
+      x:+$('#crop-x').value||0, y:+$('#crop-y').value||0,
+      w:+$('#crop-w').value||0, h:+$('#crop-h').value||0
+    };
+    drawCropOverlay();
+    scheduleStats();
+  });
+});
+$('#btn-crop-clear').addEventListener('click', ()=>{ state.cropRect=null; drawCropOverlay(); updateRegionStats(); });
+$('#btn-crop-apply').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const r = state.cropRect || {x:+$('#crop-x').value, y:+$('#crop-y').value, w:+$('#crop-w').value, h:+$('#crop-h').value};
+  const x = Math.max(0, Math.min(r.x, state.workCanvas.width-1));
+  const y = Math.max(0, Math.min(r.y, state.workCanvas.height-1));
+  const w = Math.max(1, Math.min(r.w, state.workCanvas.width-x));
+  const h = Math.max(1, Math.min(r.h, state.workCanvas.height-y));
+  const out = makeCanvas(w,h);
+  out.getContext('2d').drawImage(state.workCanvas, x,y,w,h, 0,0,w,h);
+  state.workCanvas = out;
+  state.cropRect = null;
+  pushHistory(`크롭 적용 (${x},${y} ${w}x${h})`);
+  refreshStatus();
+  drawStage();
+  updateRegionStats();
+});
+
+/* =========================================================================
+   REGION STATS: mean brightness, area(pixel count), RGB histogram
+========================================================================= */
+let statsRAF = null;
+function scheduleStats(){
+  if(statsRAF) return;
+  statsRAF = requestAnimationFrame(()=>{ statsRAF=null; updateRegionStats(); });
+}
+let lastHist = { r:null, g:null, b:null };          // full-resolution (256 bin) histograms from the last computed region
+let histRange = { min:0, max:255 };                  // currently visible x-axis window (zoom state)
+let histVisible = { r:true, g:true, b:true };         // which channel graphs are shown
+
+$$('.hist-legend .leg').forEach(el=>{
+  el.addEventListener('click', ()=>{
+    const ch = el.dataset.histCh;
+    histVisible[ch] = !histVisible[ch];
+    el.classList.toggle('active', histVisible[ch]);
+    drawHistogramView();
+  });
+});
+
+function updateRegionStats(){
+  if(!state.workCanvas){
+    $('#stat-mean').textContent='-'; $('#stat-area').textContent='-';
+    $('#hist-ymax').textContent='0';
+    lastHist = { r:null, g:null, b:null };
+    const c=$('#hist-canvas'); c.getContext('2d').clearRect(0,0,c.width,c.height);
+    return;
+  }
+  let x=0,y=0,w=state.workCanvas.width,h=state.workCanvas.height;
+  const r = state.cropRect;
+  if(r && r.w>0 && r.h>0){
+    x = Math.max(0, Math.min(r.x, state.workCanvas.width-1));
+    y = Math.max(0, Math.min(r.y, state.workCanvas.height-1));
+    w = Math.max(1, Math.min(r.w, state.workCanvas.width-x));
+    h = Math.max(1, Math.min(r.h, state.workCanvas.height-y));
+  }
+  const ctx = state.workCanvas.getContext('2d');
+  const id = ctx.getImageData(x,y,w,h);
+  const d = id.data;
+  const rHist=new Array(256).fill(0), gHist=new Array(256).fill(0), bHist=new Array(256).fill(0);
+  let sum=0;
+  const count = w*h;
+  for(let i=0;i<d.length;i+=4){
+    const rr=d[i], gg=d[i+1], bb=d[i+2];
+    rHist[rr]++; gHist[gg]++; bHist[bb]++;
+    sum += 0.299*rr+0.587*gg+0.114*bb;
+  }
+  $('#stat-mean').textContent = count? (sum/count).toFixed(2) : '-';
+  $('#stat-area').textContent = count.toLocaleString()+' px';
+  lastHist = { r:rHist, g:gHist, b:bHist };
+  drawHistogramView();
+}
+
+// Draws only the [histRange.min, histRange.max] bin window, stretched to fill the canvas —
+// this is what makes drag-to-zoom on the histogram work.
+function drawHistogramView(){
+  const cv = $('#hist-canvas');
+  const ctx = cv.getContext('2d');
+  const w=cv.width, h=cv.height;
+  ctx.clearRect(0,0,w,h);
+  if(!lastHist.r){ $('#hist-ymax').textContent='0'; $('#hist-xmin').textContent='0'; $('#hist-xmax').textContent='255'; return; }
+  const min = Math.round(histRange.min), max = Math.round(histRange.max);
+  const span = Math.max(1, max-min);
+  $('#hist-xmin').textContent = min;
+  $('#hist-xmax').textContent = max;
+  let visMax = 1;
+  for(let i=min;i<=max;i++){
+    if(histVisible.r) visMax = Math.max(visMax, lastHist.r[i]);
+    if(histVisible.g) visMax = Math.max(visMax, lastHist.g[i]);
+    if(histVisible.b) visMax = Math.max(visMax, lastHist.b[i]);
+  }
+  $('#hist-ymax').textContent = visMax.toLocaleString();
+  function drawChannel(hist,color){
+    ctx.fillStyle = color;
+    const barW = w/span;
+    for(let i=min;i<=max;i++){
+      const bh = (hist[i]/visMax)*h;
+      if(bh>0) ctx.fillRect((i-min)*barW, h-bh, barW+0.6, bh);
+    }
+  }
+  if(histVisible.r) drawChannel(lastHist.r,'rgba(226,87,76,.55)');
+  if(histVisible.g) drawChannel(lastHist.g,'rgba(95,208,138,.55)');
+  if(histVisible.b) drawChannel(lastHist.b,'rgba(73,163,214,.55)');
+}
+
+/* ---- histogram drag-to-zoom / double-click-to-reset ---- */
+const histCanvas = $('#hist-canvas');
+let histDragging=false, histDragStartFrac=null;
+
+function histFracToBin(clientX){
+  const rect = histCanvas.getBoundingClientRect();
+  let frac = rect.width ? (clientX-rect.left)/rect.width : 0;
+  frac = Math.min(1, Math.max(0, frac));
+  return histRange.min + frac*(histRange.max-histRange.min);
+}
+histCanvas.addEventListener('mousedown', e=>{
+  if(!lastHist.r) return;
+  histDragging = true;
+  histDragStartFrac = histFracToBin(e.clientX);
+});
+window.addEventListener('mousemove', e=>{
+  if(!histDragging) return;
+  const cur = histFracToBin(e.clientX);
+  const selMin = Math.min(histDragStartFrac, cur), selMax = Math.max(histDragStartFrac, cur);
+  drawHistogramView();
+  const rect = histCanvas.getBoundingClientRect();
+  const ctx = histCanvas.getContext('2d');
+  const w = histCanvas.width;
+  const toPx = v => ((v-histRange.min)/(histRange.max-histRange.min))*w;
+  ctx.fillStyle = 'rgba(255,138,61,.22)';
+  ctx.fillRect(toPx(selMin), 0, Math.max(1,toPx(selMax)-toPx(selMin)), histCanvas.height);
+  ctx.strokeStyle = '#ff8a3d';
+  ctx.strokeRect(toPx(selMin), 0, Math.max(1,toPx(selMax)-toPx(selMin)), histCanvas.height);
+});
+window.addEventListener('mouseup', e=>{
+  if(!histDragging) return;
+  histDragging = false;
+  const cur = histFracToBin(e.clientX);
+  const selMin = Math.min(histDragStartFrac, cur), selMax = Math.max(histDragStartFrac, cur);
+  if(selMax-selMin >= 2){ // ignore accidental clicks/tiny drags
+    histRange = { min: Math.max(0,Math.floor(selMin)), max: Math.min(255,Math.ceil(selMax)) };
+  }
+  drawHistogramView();
+});
+histCanvas.addEventListener('dblclick', ()=>{
+  histRange = { min:0, max:255 };
+  drawHistogramView();
+});
+
+/* =========================================================================
+   PIXEL HELPERS
+========================================================================= */
+function getImageData(){
+  const ctx = state.workCanvas.getContext('2d');
+  return ctx.getImageData(0,0,state.workCanvas.width, state.workCanvas.height);
+}
+function putImageData(id){
+  state.workCanvas.getContext('2d').putImageData(id,0,0);
+}
+function clamp(v){ return v<0?0:(v>255?255:v); }
+
+/* =========================================================================
+   CHANNEL CONVERT: 3ch <-> 1ch
+========================================================================= */
+$('#btn-to-gray').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const id = getImageData(); const d = id.data;
+  const formula = $('#gray-formula').value;
+  for(let i=0;i<d.length;i+=4){
+    const r=d[i],g=d[i+1],b=d[i+2];
+    let gray;
+    if(formula==='luminance') gray = 0.299*r+0.587*g+0.114*b;
+    else if(formula==='average') gray = (r+g+b)/3;
+    else gray = (Math.max(r,g,b)+Math.min(r,g,b))/2;
+    gray = clamp(Math.round(gray));
+    d[i]=d[i+1]=d[i+2]=gray;
+  }
+  putImageData(id);
+  state.channelMode = 1;
+  pushHistory('3ch → 1ch ('+formula+')');
+  refreshStatus(); drawStage();
+});
+$('#btn-to-3ch').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  // already RGBA in canvas; just mark mode (values already replicated visually if gray)
+  state.channelMode = 3;
+  pushHistory('1ch → 3ch (채널 복제)');
+  refreshStatus(); drawStage();
+});
+
+/* =========================================================================
+   CHANNEL EXTRACT (single channel view) + HSV
+========================================================================= */
+function rgb2hsv(r,g,b){
+  r/=255; g/=255; b/=255;
+  const max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min;
+  let h=0;
+  if(d!==0){
+    if(max===r) h = ((g-b)/d)%6;
+    else if(max===g) h = (b-r)/d+2;
+    else h = (r-g)/d+4;
+    h*=60; if(h<0) h+=360;
+  }
+  const s = max===0?0:d/max;
+  const v = max;
+  return [h,s,v]; // h:0-360 s,v:0-1
+}
+$('#btn-apply-ext').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const selected = $$('.ext-chk:checked').map(el=>el.value);
+  if(selected.length===0){ alert('채널을 하나 이상 선택하세요.'); return; }
+  const id = getImageData(); const d = id.data;
+  for(let i=0;i<d.length;i+=4){
+    const r=d[i],g=d[i+1],b=d[i+2];
+    let hsv=null, sum=0;
+    for(const ch of selected){
+      if(ch==='R') sum+=r;
+      else if(ch==='G') sum+=g;
+      else if(ch==='B') sum+=b;
+      else {
+        if(!hsv) hsv = rgb2hsv(r,g,b);
+        if(ch==='H') sum += (hsv[0]/360)*255;
+        else if(ch==='S') sum += hsv[1]*255;
+        else sum += hsv[2]*255;
+      }
+    }
+    const val = clamp(Math.round(sum/selected.length));
+    d[i]=d[i+1]=d[i+2]=val;
+  }
+  putImageData(id);
+  state.channelMode = 1;
+  pushHistory('채널 보기: '+selected.join('+'));
+  refreshStatus(); drawStage();
+});
+
+/* live blend preview (does not push history until apply) */
+let blendBaseData = null;
+['mix-r','mix-g','mix-b'].forEach(id=>{
+  $('#'+id).addEventListener('input', ()=>{
+    $('#val-r').textContent = $('#mix-r').value+'%';
+    $('#val-g').textContent = $('#mix-g').value+'%';
+    $('#val-b').textContent = $('#mix-b').value+'%';
+    previewBlend();
+  });
+});
+function previewBlend(){
+  if(!state.workCanvas) return;
+  if(!blendBaseData) blendBaseData = getImageData();
+  const rp=+$('#mix-r').value/100, gp=+$('#mix-g').value/100, bp=+$('#mix-b').value/100;
+  const src = blendBaseData; const out = new ImageData(src.width, src.height);
+  const sd=src.data, od=out.data;
+  for(let i=0;i<sd.length;i+=4){
+    od[i]=clamp(Math.round(sd[i]*rp));
+    od[i+1]=clamp(Math.round(sd[i+1]*gp));
+    od[i+2]=clamp(Math.round(sd[i+2]*bp));
+    od[i+3]=sd[i+3];
+  }
+  putImageData(out);
+  drawStage();
+}
+$('#btn-reset-blend').addEventListener('click', ()=>{
+  $('#mix-r').value=100; $('#mix-g').value=100; $('#mix-b').value=100;
+  $('#val-r').textContent='100%'; $('#val-g').textContent='100%'; $('#val-b').textContent='100%';
+  previewBlend();
+});
+$('#btn-apply-blend').addEventListener('click', ()=>{
+  if(!blendBaseData) return;
+  pushHistory(`블렌딩 적용 (R${$('#mix-r').value}% G${$('#mix-g').value}% B${$('#mix-b').value}%)`);
+  blendBaseData = null;
+  $('#mix-r').value=100; $('#mix-g').value=100; $('#mix-b').value=100;
+  $('#val-r').textContent='100%'; $('#val-g').textContent='100%'; $('#val-b').textContent='100%';
+});
+// reset blend base whenever user switches into panel after other edits
+document.querySelector('[data-step="channelext"]').addEventListener('click', ()=>{ blendBaseData=null; });
+
+/* =========================================================================
+   CONVOLUTION ENGINE
+========================================================================= */
+function convolve(kernel, ksize, normalize){
+  if(!state.workCanvas) return;
+  const id = getImageData();
+  const {width:w, height:h, data:src} = id;
+  const out = new Uint8ClampedArray(src.length);
+  let sum = kernel.reduce((a,b)=>a+b,0);
+  if(!normalize || sum===0) sum = 1;
+  const half = Math.floor(ksize/2);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      let r=0,g=0,b=0;
+      for(let ky=-half; ky<=half; ky++){
+        for(let kx=-half; kx<=half; kx++){
+          let sx = x+kx, sy=y+ky;
+          sx = Math.min(w-1, Math.max(0,sx));
+          sy = Math.min(h-1, Math.max(0,sy));
+          const idx = (sy*w+sx)*4;
+          const kval = kernel[(ky+half)*ksize+(kx+half)];
+          r += src[idx]*kval; g += src[idx+1]*kval; b += src[idx+2]*kval;
+        }
+      }
+      const oidx=(y*w+x)*4;
+      out[oidx]=clamp(Math.round(r/sum));
+      out[oidx+1]=clamp(Math.round(g/sum));
+      out[oidx+2]=clamp(Math.round(b/sum));
+      out[oidx+3]=src[oidx+3];
+    }
+  }
+  putImageData(new ImageData(out,w,h));
+}
+function convolveSigned(kernel, ksize){
+  // for sobel single-direction: no normalize, allow negative -> offset 128 not needed if used inside magnitude calc
+  if(!state.workCanvas) return null;
+  const id = getImageData();
+  const {width:w, height:h, data:src} = id;
+  const gray = new Float32Array(w*h);
+  for(let i=0,p=0;i<src.length;i+=4,p++) gray[p] = 0.299*src[i]+0.587*src[i+1]+0.114*src[i+2];
+  const out = new Float32Array(w*h);
+  const half = Math.floor(ksize/2);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      let s=0;
+      for(let ky=-half; ky<=half; ky++){
+        for(let kx=-half; kx<=half; kx++){
+          let sx=Math.min(w-1,Math.max(0,x+kx)), sy=Math.min(h-1,Math.max(0,y+ky));
+          s += gray[sy*w+sx]*kernel[(ky+half)*ksize+(kx+half)];
+        }
+      }
+      out[y*w+x]=s;
+    }
+  }
+  return {out,w,h};
+}
+
+/* ---- Sobel ---- */
+$('#btn-sobel').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const gx = [-1,0,1,-2,0,2,-1,0,1];
+  const gy = [-1,-2,-1,0,0,0,1,2,1];
+  const dir = $('#sobel-dir').value;
+  const rx = convolveSigned(gx,3);
+  const ry = convolveSigned(gy,3);
+  const {w,h} = rx;
+  const out = new Uint8ClampedArray(w*h*4);
+  for(let p=0;p<w*h;p++){
+    let val;
+    if(dir==='x') val = Math.abs(rx.out[p]);
+    else if(dir==='y') val = Math.abs(ry.out[p]);
+    else val = Math.sqrt(rx.out[p]*rx.out[p]+ry.out[p]*ry.out[p]);
+    val = clamp(Math.round(val));
+    out[p*4]=out[p*4+1]=out[p*4+2]=val; out[p*4+3]=255;
+  }
+  putImageData(new ImageData(out,w,h));
+  state.channelMode = 1;
+  pushHistory('Sobel 필터 ('+dir+')');
+  refreshStatus(); drawStage();
+});
+
+/* ---- Gaussian ---- */
+function gaussianKernel(size, sigma){
+  const half = Math.floor(size/2);
+  const k = new Float64Array(size*size);
+  let sum=0;
+  for(let y=-half;y<=half;y++){
+    for(let x=-half;x<=half;x++){
+      const val = Math.exp(-(x*x+y*y)/(2*sigma*sigma));
+      k[(y+half)*size+(x+half)] = val; sum+=val;
+    }
+  }
+  for(let i=0;i<k.length;i++) k[i]/=sum;
+  return k;
+}
+$('#btn-gauss').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const size = +$('#gauss-size').value;
+  const sigma = +$('#gauss-sigma').value || 1;
+  const kernel = gaussianKernel(size, sigma);
+  convolve(kernel, size, false); // already normalized to sum=1
+  pushHistory(`Gaussian 필터 (k=${size}, σ=${sigma})`);
+  refreshStatus(); drawStage();
+});
+
+/* ---- Custom kernel grid ---- */
+function buildKernelGrid(){
+  const size = +$('#kernel-size').value;
+  const grid = $('#kernel-grid');
+  grid.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  grid.innerHTML='';
+  const center = Math.floor(size*size/2);
+  for(let i=0;i<size*size;i++){
+    const inp = document.createElement('input');
+    inp.type='number'; inp.step='0.1'; inp.value = (i===center? '1':'0');
+    inp.dataset.idx = i;
+    grid.appendChild(inp);
+  }
+}
+$('#kernel-size').addEventListener('change', buildKernelGrid);
+buildKernelGrid();
+$('#btn-custom-filter').addEventListener('click', ()=>{
+  if(!state.workCanvas) return;
+  const size = +$('#kernel-size').value;
+  const inputs = $$('#kernel-grid input');
+  const kernel = inputs.map(i=>+i.value||0);
+  const normalize = $('#kernel-normalize').checked;
+  convolve(kernel, size, normalize);
+  pushHistory(`커스텀 필터 적용 (${size}x${size})`);
+  refreshStatus(); drawStage();
+});
+
+/* =========================================================================
+   SAVE / EXPORT  (PNG/JPG via canvas, BMP/TIFF via custom encoder)
+========================================================================= */
+$('#save-format').addEventListener('change', ()=>{
+  $('#quality-field').style.display = $('#save-format').value==='jpg' ? 'block':'none';
+});
+$('#save-quality').addEventListener('input', ()=>{ $('#val-q').textContent = $('#save-quality').value+'%'; });
+
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download=filename; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+
+function encodeBMP(canvas, oneChannel){
+  const w=canvas.width, h=canvas.height;
+  const ctx = canvas.getContext('2d');
+  const data = ctx.getImageData(0,0,w,h).data;
+  const rowSize = oneChannel ? Math.ceil(w/4)*4 : Math.ceil((w*3)/4)*4;
+  const pixelArraySize = rowSize*h;
+  const paletteSize = oneChannel ? 256*4 : 0;
+  const headerSize = 14+40+paletteSize;
+  const fileSize = headerSize+pixelArraySize;
+  const buf = new ArrayBuffer(fileSize);
+  const dv = new DataView(buf);
+  let o=0;
+  // BITMAPFILEHEADER
+  dv.setUint8(o,0x42); dv.setUint8(o+1,0x4D); o+=2; // 'BM'
+  dv.setUint32(o,fileSize,true); o+=4;
+  dv.setUint32(o,0,true); o+=4;
+  dv.setUint32(o,headerSize,true); o+=4;
+  // BITMAPINFOHEADER
+  dv.setUint32(o,40,true); o+=4;
+  dv.setInt32(o,w,true); o+=4;
+  dv.setInt32(o,h,true); o+=4; // positive height = bottom-up
+  dv.setUint16(o,1,true); o+=2;
+  dv.setUint16(o,oneChannel?8:24,true); o+=2;
+  dv.setUint32(o,0,true); o+=4; // BI_RGB
+  dv.setUint32(o,pixelArraySize,true); o+=4;
+  dv.setInt32(o,2835,true); o+=4;
+  dv.setInt32(o,2835,true); o+=4;
+  dv.setUint32(o,oneChannel?256:0,true); o+=4;
+  dv.setUint32(o,0,true); o+=4;
+  if(oneChannel){
+    for(let i=0;i<256;i++){
+      dv.setUint8(o,i); dv.setUint8(o+1,i); dv.setUint8(o+2,i); dv.setUint8(o+3,0); o+=4;
+    }
+  }
+  for(let y=h-1;y>=0;y--){
+    let rowOffset = o + (h-1-y)*rowSize;
+    for(let x=0;x<w;x++){
+      const idx=(y*w+x)*4;
+      if(oneChannel){
+        dv.setUint8(rowOffset + x, data[idx]);
+      } else {
+        const px = rowOffset + x*3;
+        dv.setUint8(px, data[idx+2]);   // B
+        dv.setUint8(px+1, data[idx+1]); // G
+        dv.setUint8(px+2, data[idx]);   // R
+      }
+    }
+  }
+  return new Blob([buf], {type:'image/bmp'});
+}
+
+function encodeTIFF(canvas, oneChannel){
+  const w=canvas.width, h=canvas.height;
+  const ctx = canvas.getContext('2d');
+  const data = ctx.getImageData(0,0,w,h).data;
+  const samplesPerPixel = oneChannel?1:3;
+  const pixelBytes = w*h*samplesPerPixel;
+  // layout: [8 header][IFD][tag extra data (bitspersample array if rgb)][pixel data]
+  const numTags = 9;
+  const ifdSize = 2 + numTags*12 + 4;
+  let bitsPerSampleOffset = 8; // will set after computing
+  let extra = 0;
+  const needsBpsArray = samplesPerPixel>1;
+  if(needsBpsArray) extra += samplesPerPixel*2;
+  const ifdStart = 8;
+  const extraStart = ifdStart+ifdSize;
+  const pixelStart = extraStart+extra;
+  const totalSize = pixelStart+pixelBytes;
+  const buf = new ArrayBuffer(totalSize);
+  const dv = new DataView(buf);
+  // Header (little endian)
+  dv.setUint8(0,0x49); dv.setUint8(1,0x49); // "II"
+  dv.setUint16(2,42,true);
+  dv.setUint32(4,ifdStart,true);
+  let o = ifdStart;
+  dv.setUint16(o,numTags,true); o+=2;
+  function tag(id,type,count,value){
+    dv.setUint16(o,id,true);
+    dv.setUint16(o+2,type,true);
+    dv.setUint32(o+4,count,true);
+    if(type===3 && count===1) dv.setUint16(o+8,value,true);
+    else dv.setUint32(o+8,value,true);
+    o+=12;
+  }
+  let bpsValue;
+  if(needsBpsArray){
+    bpsValue = extraStart;
+    for(let i=0;i<samplesPerPixel;i++) dv.setUint16(extraStart+i*2, 8, true);
+  } else {
+    bpsValue = 8;
+  }
+  tag(256,3,1,w);                                  // ImageWidth
+  tag(257,3,1,h);                                   // ImageLength
+  tag(258, needsBpsArray?3:3, samplesPerPixel, bpsValue); // BitsPerSample
+  tag(259,3,1,1);                                   // Compression = none
+  tag(262,3,1, oneChannel?1:2);                     // PhotometricInterpretation
+  tag(273,4,1, pixelStart);                         // StripOffsets
+  tag(277,3,1, samplesPerPixel);                    // SamplesPerPixel
+  tag(278,3,1, h);                                  // RowsPerStrip
+  tag(279,4,1, pixelBytes);                         // StripByteCounts
+  dv.setUint32(o,0,true); // next IFD = 0
+  // pixel data
+  let p = pixelStart;
+  for(let i=0;i<w*h;i++){
+    const idx=i*4;
+    if(oneChannel){
+      dv.setUint8(p, data[idx]); p+=1;
+    } else {
+      dv.setUint8(p, data[idx]); dv.setUint8(p+1,data[idx+1]); dv.setUint8(p+2,data[idx+2]); p+=3;
+    }
+  }
+  return new Blob([buf], {type:'image/tiff'});
+}
+
+$('#btn-save').addEventListener('click', ()=>{
+  if(!state.workCanvas){ alert('저장할 이미지가 없습니다.'); return; }
+  const format = $('#save-format').value;
+  const filename = ($('#save-filename').value || 'result');
+  const oneChannel = state.channelMode===1;
+  if(format==='png'){
+    state.workCanvas.toBlob(blob=>downloadBlob(blob, filename+'.png'), 'image/png');
+  } else if(format==='jpg'){
+    const q = +$('#save-quality').value/100;
+    state.workCanvas.toBlob(blob=>downloadBlob(blob, filename+'.jpg'), 'image/jpeg', q);
+  } else if(format==='bmp'){
+    downloadBlob(encodeBMP(state.workCanvas, oneChannel), filename+'.bmp');
+  } else if(format==='tiff'){
+    downloadBlob(encodeTIFF(state.workCanvas, oneChannel), filename+'.tiff');
+  }
+});
+
+/* =========================================================================
+   PANEL RESIZERS (drag the dividers between sidebar / center / rightbar)
+========================================================================= */
+(function initPanelResizers(){
+  const app = $('#app');
+  const sidebar = $('#sidebar');
+  const rightbar = $('#rightbar');
+  const rLeft = $('#resizer-left');
+  const rRight = $('#resizer-right');
+  const MIN=200, MAX=520;
+
+  let sidebarW = sidebar.getBoundingClientRect().width;
+  let rightW = rightbar.getBoundingClientRect().width;
+  function applyCols(){
+    app.style.gridTemplateColumns = `${sidebarW}px 6px 1fr 6px ${rightW}px`;
+  }
+
+  let dragSide = null, startX = 0, startW = 0;
+  function beginDrag(side, el, e){
+    dragSide = side; startX = e.clientX;
+    startW = side==='left' ? sidebarW : rightW;
+    el.classList.add('resizing');
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  }
+  rLeft.addEventListener('mousedown', e=>beginDrag('left', rLeft, e));
+  rRight.addEventListener('mousedown', e=>beginDrag('right', rRight, e));
+  window.addEventListener('mousemove', e=>{
+    if(!dragSide) return;
+    if(dragSide==='left'){
+      sidebarW = Math.min(MAX, Math.max(MIN, startW + (e.clientX-startX)));
+    } else {
+      rightW = Math.min(MAX, Math.max(MIN, startW - (e.clientX-startX)));
+    }
+    applyCols();
+    // stage viewport size changed → recompute the image's "fit to window" baseline
+    if(state.workCanvas){ state.fitForW=-1; state.fitForH=-1; applyZoomDisplay(); }
+  });
+  window.addEventListener('mouseup', ()=>{
+    if(!dragSide) return;
+    rLeft.classList.remove('resizing'); rRight.classList.remove('resizing');
+    dragSide = null;
+    document.body.style.userSelect = '';
+  });
+})();
+
+/* =========================================================================
+   RESIZE
+========================================================================= */
+window.addEventListener('resize', ()=>{
+  if(!state.workCanvas) return;
+  state.fitForW=-1; state.fitForH=-1; // force fit recompute against new stage size
+  applyZoomDisplay();
+});
+</script>
+</body>
+</html>
